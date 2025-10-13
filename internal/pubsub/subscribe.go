@@ -7,13 +7,21 @@ import (
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
+type AckType int
+
+const (
+	AckTypeAck AckType = iota
+	AckTypeNackRequeue
+	AckTypeNackDiscard
+)
+
 func SubscribeJSON[T any](
 	conn *amqp.Connection,
 	exchange,
 	queueName,
 	key string,
 	queueType SimpleQueueType,
-	handler func(T),
+	handler func(T) AckType,
 ) error {
 	channel, queue, err := DeclareAndBind(conn, exchange, queueName, key, queueType)
 	if err != nil {
@@ -39,8 +47,18 @@ func SubscribeJSON[T any](
 				fmt.Printf("could not unmarshal message: %v\n", err)
 				continue
 			}
-			handler(target)
-			msg.Ack(false)
+			ackType := handler(target)
+			switch ackType {
+			case AckTypeAck:
+				msg.Ack(false)
+				fmt.Println("message acknowledged")
+			case AckTypeNackRequeue:
+				msg.Nack(false, true)
+				fmt.Println("message nacked and requeued")
+			case AckTypeNackDiscard:
+				msg.Nack(false, false)
+				fmt.Println("message nacked and discarded")
+			}
 		}
 	}()
 
